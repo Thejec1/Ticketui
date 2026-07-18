@@ -1,0 +1,38 @@
+{
+  "name": "ticketui",
+  "version": "0.1.0",
+  "description": "A TypeScript TUI ticketing system with a plugin architecture",
+  "type": "module",
+  "bin": {
+    "ticketui": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.tsx",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "tui",
+    "ticketing",
+    "helpdesk",
+    "freshservice",
+    "plugins",
+    "typescript"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ink": "^5.2.0",
+    "ink-text-input": "^6.0.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
