@@ -1,5 +1,7 @@
 # ticketui
 
+> **v2 preview:** [`v2/`](v2/) is a separate **CRM** app (TypeScript backend + GUI-style TUI with mouse support). See [`v2/README.md`](v2/README.md).
+
 A **TypeScript-only** terminal UI (TUI) for IT service desk ticketing — inspired by FreshService — with a first-class **plugin system** for extending capabilities.
 
 ![ticketui dashboard](https://img.shields.io/badge/runtime-Node.js%2018%2B-green) ![TypeScript](https://img.shields.io/badge/language-TypeScript-blue)
