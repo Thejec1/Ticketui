@@ -1,21 +1,47 @@
+/** OpenCode-inspired palette: deep neutral shell, soft borders, high-contrast focus. */
 export const theme = {
-  bg: '#0f1419',
-  panel: '#1a2332',
-  panelAlt: '#243044',
-  border: '#3d5a80',
-  accent: '#4cc9f0',
-  accentDim: '#2a9d8f',
-  text: '#e8eef5',
-  muted: '#8b9cb3',
-  danger: '#ef476f',
-  success: '#06d6a0',
-  warning: '#ffd166',
-  focus: '#f72585',
-  menuActive: '#1d3557',
+  bg: '#09090b',
+  surface: '#111113',
+  surfaceRaised: '#18181b',
+  border: '#27272a',
+  borderFocus: '#3f3f46',
+  text: '#fafafa',
+  textMuted: '#a1a1aa',
+  textDim: '#71717a',
+  primary: '#22d3ee',
+  primaryDim: '#0891b2',
+  accent: '#f97316',
+  danger: '#f43f5e',
+  success: '#4ade80',
+  warning: '#facc15',
+  /** Selection / block cursor fill */
+  cursor: '#fafafa',
+  cursorText: '#09090b',
+  header: '#0c0c0e',
 } as const;
 
 export const symbols = {
-  bullet: '●',
-  check: '✓',
+  prompt: '›',
+  dot: '●',
   arrow: '▸',
+  bar: '▌',
+  branch: '│',
 } as const;
+
+export const layout = {
+  headerHeight: 1,
+  statusHeight: 1,
+  promptHeight: 3,
+  sidebarWidth: 20,
+  bottomChrome: 4,
+} as const;
+
+export const borderStyle = {
+  type: 'line' as const,
+  fg: theme.border,
+};
+
+export const focusBorder = {
+  type: 'line' as const,
+  fg: theme.primary,
+};

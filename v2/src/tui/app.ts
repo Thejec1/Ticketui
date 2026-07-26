@@ -13,14 +13,16 @@ import {
   formatMoney,
   formatStage,
 } from '../shared/types.js';
-import { symbols, theme } from './theme.js';
-
-export type ModuleId =
-  | 'dashboard'
-  | 'contacts'
-  | 'companies'
-  | 'deals'
-  | 'activities';
+import { parseCommandLine } from './commands.js';
+import {
+  blockTextboxCursor,
+  blockTextboxStyle,
+  enableTerminalBlockCursor,
+  resetTerminalCursor,
+  wireBlockCursorOnFocus,
+} from './cursor.js';
+import { borderStyle, layout, symbols, theme } from './theme.js';
+import { MODULE_LABELS, MODULES, type ModuleId } from './types.js';
 
 interface ListRow {
   id: string;
@@ -30,13 +32,13 @@ interface ListRow {
 
 export class CrmTuiApp {
   private readonly screen: Widgets.Screen;
-  private readonly menuBar: Widgets.BoxElement;
+  private readonly headerBar: Widgets.BoxElement;
   private readonly sidebar: Widgets.ListElement;
-  private readonly toolbar: Widgets.BoxElement;
   private readonly list: Widgets.ListElement;
   private readonly detail: Widgets.BoxElement;
+  private readonly promptBox: Widgets.BoxElement;
+  private readonly commandPrompt: Widgets.TextboxElement;
   private readonly statusBar: Widgets.BoxElement;
-  private readonly searchInput: Widgets.TextboxElement;
 
   private module: ModuleId = 'dashboard';
   private rows: ListRow[] = [];
@@ -49,226 +51,174 @@ export class CrmTuiApp {
     this.screen = blessed.screen({
       smartCSR: true,
       fullUnicode: true,
-      title: 'CRM Desktop TUI',
+      title: 'crm-tui',
       dockBorders: false,
       bg: theme.bg,
     });
 
-    this.menuBar = blessed.box({
+    enableTerminalBlockCursor(this.screen, true);
+
+    this.headerBar = blessed.box({
       parent: this.screen,
       top: 0,
       left: 0,
       width: '100%',
-      height: 3,
+      height: layout.headerHeight,
       tags: true,
-      style: {
-        fg: theme.text,
-        bg: theme.panelAlt,
-        bold: true,
-      },
-      content: ' File ',
+      style: { fg: theme.textMuted, bg: theme.header },
+      content: '',
     });
-
-    this.createMenuButtons();
 
     this.sidebar = blessed.list({
       parent: this.screen,
-      top: 3,
+      top: layout.headerHeight,
       left: 0,
-      width: 22,
-      bottom: 1,
-      label: ' Navigation ',
-      border: { type: 'line' },
+      width: layout.sidebarWidth,
+      bottom: layout.bottomChrome,
+      label: ' workspace ',
+      border: borderStyle,
       style: {
-        fg: theme.text,
-        bg: theme.panel,
+        fg: theme.textMuted,
+        bg: theme.surface,
         border: { fg: theme.border },
-        selected: { bg: theme.menuActive, fg: theme.accent, bold: true },
-        item: { hover: { bg: theme.panelAlt } },
+        selected: {
+          bg: theme.cursor,
+          fg: theme.cursorText,
+          bold: true,
+        },
+        item: { hover: { bg: theme.surfaceRaised, fg: theme.text } },
       },
       keys: true,
       vi: true,
       mouse: true,
-      items: [
-        ' Dashboard',
-        ' Contacts',
-        ' Companies',
-        ' Deals',
-        ' Activities',
-      ],
-    });
-
-    this.toolbar = blessed.box({
-      parent: this.screen,
-      top: 3,
-      left: 22,
-      width: '100%-22',
-      height: 3,
-      tags: true,
-      style: { fg: theme.text, bg: theme.panelAlt },
-      content: '',
-    });
-
-    this.searchInput = blessed.textbox({
-      parent: this.screen,
-      top: 6,
-      left: 24,
-      width: '50%',
-      height: 3,
-      label: ' Search ',
-      border: { type: 'line' },
-      inputOnFocus: true,
-      hidden: true,
-      style: {
-        fg: theme.text,
-        bg: theme.panel,
-        border: { fg: theme.accent },
-        focus: { border: { fg: theme.focus } },
-      },
+      items: MODULES.map((m) => ` ${symbols.arrow} ${MODULE_LABELS[m]}`),
     });
 
     this.list = blessed.list({
       parent: this.screen,
-      top: 6,
-      left: 22,
+      top: layout.headerHeight,
+      left: layout.sidebarWidth,
       width: '38%',
-      bottom: 1,
-      label: ' Records ',
-      border: { type: 'line' },
+      bottom: layout.bottomChrome,
+      label: ' records ',
+      border: borderStyle,
       keys: true,
       vi: true,
       mouse: true,
-      scrollbar: {
-        ch: ' ',
-        style: { bg: theme.accentDim },
-      },
+      scrollbar: { ch: ' ', style: { bg: theme.borderFocus } },
       style: {
         fg: theme.text,
-        bg: theme.panel,
+        bg: theme.bg,
         border: { fg: theme.border },
-        selected: { bg: theme.menuActive, fg: theme.accent },
-        item: { hover: { bg: theme.panelAlt } },
+        selected: {
+          bg: theme.cursor,
+          fg: theme.cursorText,
+          bold: true,
+        },
+        item: { hover: { bg: theme.surfaceRaised } },
       },
       items: [],
     });
 
     this.detail = blessed.box({
       parent: this.screen,
-      top: 6,
-      left: '60%',
-      width: '40%-2',
-      bottom: 1,
-      label: ' Details ',
-      border: { type: 'line' },
+      top: layout.headerHeight,
+      left: '58%',
+      width: '42%-20',
+      bottom: layout.bottomChrome,
+      label: ' panel ',
+      border: borderStyle,
       tags: true,
       scrollable: true,
       alwaysScroll: true,
       mouse: true,
       keys: true,
       vi: true,
-      scrollbar: {
-        ch: ' ',
-        style: { bg: theme.accentDim },
-      },
+      scrollbar: { ch: ' ', style: { bg: theme.borderFocus } },
       style: {
         fg: theme.text,
-        bg: theme.panel,
+        bg: theme.bg,
         border: { fg: theme.border },
       },
       padding: { left: 1, right: 1, top: 0, bottom: 0 },
-      content: 'Select a record or open the dashboard.',
+      content: '',
     });
+
+    this.promptBox = blessed.box({
+      parent: this.screen,
+      left: 0,
+      bottom: layout.statusHeight,
+      width: '100%',
+      height: layout.promptHeight,
+      tags: true,
+      border: borderStyle,
+      label: ` ${symbols.prompt} command `,
+      style: {
+        fg: theme.text,
+        bg: theme.surfaceRaised,
+        border: { fg: theme.borderFocus },
+      },
+      content: '',
+    });
+
+    this.commandPrompt = blessed.textbox({
+      parent: this.promptBox,
+      top: 0,
+      left: 1,
+      width: '100%-2',
+      height: 1,
+      inputOnFocus: true,
+      keys: true,
+      mouse: true,
+      style: blockTextboxStyle,
+      cursor: blockTextboxCursor,
+    });
+
+    wireBlockCursorOnFocus(this.screen, this.commandPrompt);
 
     this.statusBar = blessed.box({
       parent: this.screen,
       bottom: 0,
       left: 0,
       width: '100%',
-      height: 1,
+      height: layout.statusHeight,
       tags: true,
-      style: { fg: theme.muted, bg: theme.panelAlt },
+      style: { fg: theme.textDim, bg: theme.header },
       content: '',
     });
 
     this.wireEvents();
   }
 
-  private createMenuButtons(): void {
-    const items: Array<{ label: string; module: ModuleId }> = [
-      { label: 'Contacts', module: 'contacts' },
-      { label: 'Companies', module: 'companies' },
-      { label: 'Deals', module: 'deals' },
-      { label: 'Activities', module: 'activities' },
-      { label: 'Dashboard', module: 'dashboard' },
-    ];
-
-    let left = 8;
-    for (const item of items) {
-      const button = blessed.button({
-        parent: this.screen,
-        top: 0,
-        left,
-        height: 3,
-        content: ` ${item.label} `,
-        mouse: true,
-        keys: true,
-        style: {
-          fg: theme.text,
-          bg: theme.panelAlt,
-          hover: { bg: theme.menuActive, fg: theme.accent },
-          focus: { bg: theme.accentDim, fg: theme.text },
-        },
-      });
-
-      button.on('press', () => {
-        void this.loadModule(item.module);
-      });
-
-      left += item.label.length + 3;
-    }
-  }
-
   private wireEvents(): void {
     this.screen.enableMouse();
 
     this.screen.key(['escape'], () => {
-      if (!this.searchInput.hidden) {
-        this.searchInput.hide();
-        this.list.focus();
-        this.renderToolbar();
-        this.screen.render();
-        return;
-      }
+      this.commandPrompt.clearValue();
       this.list.focus();
+      this.screen.render();
     });
 
     this.screen.key(['C-c'], () => this.destroy());
 
-    this.screen.key(['f'], () => {
-      if (this.module === 'dashboard') return;
-      this.searchInput.show();
-      this.searchInput.focus();
-      this.setStatus('Type search query, press Enter to filter, Esc to cancel');
+    this.screen.key(['C-p'], () => {
+      this.commandPrompt.focus();
+      this.setStatus('Command mode — /help · block cursor active');
       this.screen.render();
     });
 
-    this.searchInput.on('submit', () => {
-      const q = this.searchInput.getValue().trim();
-      this.searchInput.clearValue();
-      this.searchInput.hide();
-      void this.loadModule(this.module, q);
+    this.commandPrompt.key(['C-p'], () => {
+      this.commandPrompt.focus();
+    });
+
+    this.commandPrompt.on('submit', () => {
+      void this.handleCommand(this.commandPrompt.getValue());
+      this.commandPrompt.clearValue();
       this.list.focus();
     });
 
     this.sidebar.on('select', (_item, index) => {
-      const modules: ModuleId[] = [
-        'dashboard',
-        'contacts',
-        'companies',
-        'deals',
-        'activities',
-      ];
-      void this.loadModule(modules[index] ?? 'dashboard');
+      void this.loadModule(MODULES[index] ?? 'dashboard');
     });
 
     this.list.on('select', (_item, index) => {
@@ -278,30 +228,6 @@ export class CrmTuiApp {
       void this.renderDetail(row.id);
     });
 
-    this.menuBar.on('click', () => {
-      void this.loadModule('dashboard');
-    });
-
-    this.screen.on('element click', () => {
-      // focus follows click for blessed widgets
-    });
-
-    // Clickable menu labels via coordinates — use keymap on menubar content
-    const menuModules: Array<{ label: string; id: ModuleId }> = [
-      { label: 'Contacts', id: 'contacts' },
-      { label: 'Companies', id: 'companies' },
-      { label: 'Deals', id: 'deals' },
-      { label: 'Activities', id: 'activities' },
-    ];
-
-    for (const entry of menuModules) {
-      this.screen.key([entry.label[0]!.toLowerCase()], () => {
-        if (entry.id === 'contacts' && this.module !== 'contacts') {
-          void this.loadModule('contacts');
-        }
-      });
-    }
-
     this.screen.key(['d'], () => void this.loadModule('dashboard'));
     this.screen.key(['c'], () => void this.loadModule('contacts'));
     this.screen.key(['o'], () => void this.loadModule('companies'));
@@ -309,43 +235,54 @@ export class CrmTuiApp {
     this.screen.key(['a'], () => void this.loadModule('activities'));
     this.screen.key(['r'], () => void this.loadModule(this.module));
     this.screen.key(['n'], () => void this.openCreateDialog());
-
     this.screen.key(['delete'], () => void this.deleteSelected());
   }
 
-  private renderToolbar(): void {
-    if (this.module === 'dashboard') {
-      this.toolbar.setContent(
-        ` {${theme.accent}-fg}{bold}Dashboard{/bold}{/}   ` +
-          `[R]efresh   Mouse: click sidebar · ↑↓ lists · Scroll detail pane`,
-      );
+  private async handleCommand(raw: string): Promise<void> {
+    const result = parseCommandLine(raw);
+    if (!result.handled) return;
+
+    if (result.message) this.setStatus(result.message);
+
+    const action = result.action;
+    if (!action) {
+      this.screen.render();
       return;
     }
 
-    this.toolbar.setContent(
-      ` {${theme.accent}-fg}{bold}${this.moduleTitle()}{/bold}{/}   ` +
-        `[N]ew   [R]efresh   [F]ind   [Del] Delete   Tab/Click to focus panes`,
-    );
+    switch (action.type) {
+      case 'navigate':
+        await this.loadModule(action.module, action.query ?? '');
+        break;
+      case 'refresh':
+        await this.loadModule(this.module);
+        break;
+      case 'new':
+        await this.openCreateDialog();
+        break;
+      case 'delete':
+        await this.deleteSelected();
+        break;
+      case 'find':
+        if (action.query) await this.loadModule(this.module, action.query);
+        else this.setStatus('Usage: /find <query>');
+        break;
+    }
   }
 
-  private moduleTitle(): string {
-    switch (this.module) {
-      case 'contacts':
-        return 'Contacts';
-      case 'companies':
-        return 'Companies';
-      case 'deals':
-        return 'Deals';
-      case 'activities':
-        return 'Activities';
-      default:
-        return 'Dashboard';
-    }
+  private renderHeader(recordCount?: number): void {
+    const module = MODULE_LABELS[this.module];
+    const count =
+      recordCount !== undefined ? `{${theme.textMuted}-fg}${recordCount} rows{/}` : '';
+    this.headerBar.setContent(
+      ` {${theme.primary}-fg}{bold}crm-tui{/}{/} {${theme.textDim}-fg}${symbols.branch}{/} ` +
+        `{bold}${module}{/} ${count}{|}{right}{${theme.textDim}-fg}ctrl+p command · /help{/}{/right}`,
+    );
   }
 
   private setStatus(message: string): void {
     this.statusBar.setContent(
-      ` ${symbols.bullet} ${message}{|}{right}Mouse + keyboard  ·  Esc back  ·  Ctrl+C quit{/right}`,
+      ` ${symbols.dot} {${theme.textMuted}-fg}${message}{/}{|}{right}{${theme.textDim}-fg}mouse + kb · chunky block cursor{/}{/right}`,
     );
   }
 
@@ -376,27 +313,27 @@ export class CrmTuiApp {
 
   private layoutForDashboard(): void {
     this.list.hide();
-    this.detail.top = 6;
-    this.detail.left = 22;
-    this.detail.width = '100%-24';
-    this.detail.height = '100%-7';
-    this.detail.setLabel(' Overview ');
+    this.detail.top = layout.headerHeight;
+    this.detail.left = layout.sidebarWidth;
+    this.detail.width = '100%-20';
+    this.detail.bottom = layout.bottomChrome;
+    this.detail.setLabel(' overview ');
   }
 
   private layoutForMasterDetail(): void {
     this.list.show();
-    this.detail.top = 6;
-    this.detail.left = '60%';
-    this.detail.width = '40%-2';
-    this.detail.height = '100%-7';
-    this.detail.setLabel(' Details ');
+    this.detail.top = layout.headerHeight;
+    this.detail.left = '58%';
+    this.detail.width = '42%-20';
+    this.detail.bottom = layout.bottomChrome;
+    this.detail.setLabel(' panel ');
   }
 
   async loadModule(module: ModuleId, query = ''): Promise<void> {
     this.module = module;
     this.selectedId = null;
-    this.renderToolbar();
-    this.setStatus(`Loading ${module}...`);
+    this.renderHeader();
+    this.setStatus(`Loading ${MODULE_LABELS[module]}...`);
 
     try {
       if (module === 'dashboard') {
@@ -405,7 +342,8 @@ export class CrmTuiApp {
         this.rows = [];
         this.list.setItems([]);
         await this.renderDetail('dashboard');
-        this.setStatus('Dashboard ready — use sidebar or keys (c/o/l/a) to navigate');
+        this.renderHeader();
+        this.setStatus('Ready — type /help in the command bar (ctrl+p)');
         this.screen.render();
         return;
       }
@@ -444,19 +382,18 @@ export class CrmTuiApp {
       }
 
       const labels = this.rows.map((r) =>
-        r.sublabel ? `${r.label}  {${theme.muted}-fg}${r.sublabel}{/}` : r.label,
+        r.sublabel ? `${r.label}  {${theme.textMuted}-fg}${r.sublabel}{/}` : r.label,
       );
 
       this.list.setItems(labels.length ? labels : ['(no records)']);
       this.detail.setContent('Select a record from the list (click or arrow keys).');
 
-      const sidebarIndex = ['dashboard', 'contacts', 'companies', 'deals', 'activities'].indexOf(
-        module,
-      );
+      const sidebarIndex = MODULES.indexOf(module);
       if (sidebarIndex >= 0) this.sidebar.select(sidebarIndex);
 
+      this.renderHeader(this.rows.length);
       this.setStatus(
-        `${this.moduleTitle()} — ${this.rows.length} record(s)${query ? ` matching "${query}"` : ''}`,
+        `${MODULE_LABELS[module]}${query ? ` · filter "${query}"` : ''} — /new /delete`,
       );
       this.list.focus();
       this.screen.render();
@@ -477,14 +414,14 @@ export class CrmTuiApp {
           .join('\n');
 
         this.detail.setContent(
-          `{bold}{${theme.accent}-fg}CRM Dashboard{/}{/}\n\n` +
+          `{bold}{${theme.primary}-fg}CRM Dashboard{/}{/}\n\n` +
             `Contacts: {bold}${stats.contacts}{/}\n` +
             `Companies: {bold}${stats.companies}{/}\n` +
             `Open deals: {bold}${stats.openDeals}{/}\n` +
             `Pipeline value: {bold}${formatMoney(stats.pipelineValue)}{/}\n` +
             `Activities due today: {bold}${stats.activitiesDueToday}{/}\n\n` +
             `{underline}Deals by stage{/}\n${stageLines}\n\n` +
-            `{${theme.muted}-fg}Tip: Click a module in the sidebar or use keyboard shortcuts.{/}`,
+            `{${theme.textMuted}-fg}Tip: ctrl+p for command bar · chunky block cursor · /contacts /deals{/}`,
         );
         this.screen.render();
         return;
@@ -523,25 +460,25 @@ export class CrmTuiApp {
 
   private formatContact(contact: Contact, companyName: string): string {
     return (
-      `{bold}{${theme.accent}-fg}${contactDisplayName(contact)}{/}{/}\n\n` +
+      `{bold}{${theme.primary}-fg}${contactDisplayName(contact)}{/}{/}\n\n` +
       `Email: ${contact.email}\n` +
       `Phone: ${contact.phone ?? '—'}\n` +
       `Title: ${contact.title ?? '—'}\n` +
       `Company: ${companyName}\n` +
       `Owner: ${contact.ownerId}\n\n` +
-      `{${theme.muted}-fg}Updated ${new Date(contact.updatedAt).toLocaleString()}{/}`
+      `{${theme.textMuted}-fg}Updated ${new Date(contact.updatedAt).toLocaleString()}{/}`
     );
   }
 
   private formatCompany(company: Company): string {
     return (
-      `{bold}{${theme.accent}-fg}${company.name}{/}{/}\n\n` +
+      `{bold}{${theme.primary}-fg}${company.name}{/}{/}\n\n` +
       `Domain: ${company.domain ?? '—'}\n` +
       `Industry: ${company.industry ?? '—'}\n` +
       `Employees: ${company.employeeCount ?? '—'}\n` +
       `Phone: ${company.phone ?? '—'}\n` +
       `City: ${company.city ?? '—'}\n\n` +
-      `{${theme.muted}-fg}Updated ${new Date(company.updatedAt).toLocaleString()}{/}`
+      `{${theme.textMuted}-fg}Updated ${new Date(company.updatedAt).toLocaleString()}{/}`
     );
   }
 
@@ -549,27 +486,27 @@ export class CrmTuiApp {
     const contact = deal.contactId ? this.contacts.get(deal.contactId) : null;
     const company = deal.companyId ? this.companies.get(deal.companyId) : null;
     return (
-      `{bold}{${theme.accent}-fg}${deal.name}{/}{/}\n\n` +
+      `{bold}{${theme.primary}-fg}${deal.name}{/}{/}\n\n` +
       `Amount: {bold}${formatMoney(deal.amount)}{/}\n` +
       `Stage: ${formatStage(deal.stage)}\n` +
       `Probability: ${deal.probability}%\n` +
       `Close date: ${deal.closeDate ? new Date(deal.closeDate).toLocaleDateString() : '—'}\n` +
       `Contact: ${contact ? contactDisplayName(contact) : '—'}\n` +
       `Company: ${company?.name ?? '—'}\n\n` +
-      `{${theme.muted}-fg}Updated ${new Date(deal.updatedAt).toLocaleString()}{/}`
+      `{${theme.textMuted}-fg}Updated ${new Date(deal.updatedAt).toLocaleString()}{/}`
     );
   }
 
   private formatActivity(activity: Activity): string {
     const contact = activity.contactId ? this.contacts.get(activity.contactId) : null;
     return (
-      `{bold}{${theme.accent}-fg}${activity.subject}{/}{/}\n\n` +
+      `{bold}{${theme.primary}-fg}${activity.subject}{/}{/}\n\n` +
       `Type: ${activity.type}\n` +
       `Status: ${activity.completed ? `{${theme.success}-fg}Completed{/}` : `{${theme.warning}-fg}Open{/}`}\n` +
       `Due: ${activity.dueAt ? new Date(activity.dueAt).toLocaleString() : '—'}\n` +
       `Contact: ${contact ? contactDisplayName(contact) : '—'}\n\n` +
       `${activity.body}\n\n` +
-      `{${theme.muted}-fg}Updated ${new Date(activity.updatedAt).toLocaleString()}{/}`
+      `{${theme.textMuted}-fg}Updated ${new Date(activity.updatedAt).toLocaleString()}{/}`
     );
   }
 
@@ -588,11 +525,11 @@ export class CrmTuiApp {
       height: this.module === 'deals' ? 22 : 18,
       keys: true,
       border: { type: 'line' },
-      label: ` New ${this.moduleTitle().slice(0, -1)} `,
+      label: ` New ${MODULE_LABELS[this.module].replace(/s$/, '')} `,
       style: {
         fg: theme.text,
-        bg: theme.panelAlt,
-        border: { fg: theme.accent },
+        bg: theme.surfaceRaised,
+        border: { fg: theme.primary },
       },
       tags: true,
     });
@@ -639,7 +576,7 @@ export class CrmTuiApp {
         left: 1,
         height: 1,
         content: field.label,
-        style: { fg: theme.muted },
+        style: { fg: theme.textMuted },
       });
 
       const input = blessed.textbox({
@@ -652,13 +589,11 @@ export class CrmTuiApp {
         border: { type: 'line' },
         inputOnFocus: true,
         value: field.value ?? '',
-        style: {
-          fg: theme.text,
-          bg: theme.panel,
-          border: { fg: theme.border },
-          focus: { border: { fg: theme.focus } },
-        },
+        style: blockTextboxStyle,
+        cursor: blockTextboxCursor,
       });
+
+      wireBlockCursorOnFocus(this.screen, input);
 
       inputs.push(input);
       top += 4;
@@ -675,9 +610,9 @@ export class CrmTuiApp {
       keys: true,
       style: {
         fg: theme.text,
-        bg: theme.accentDim,
-        focus: { bg: theme.accent, fg: theme.bg },
-        hover: { bg: theme.accent },
+        bg: theme.primaryDim,
+        focus: { bg: theme.primary, fg: theme.bg },
+        hover: { bg: theme.primary },
       },
     });
 
@@ -692,9 +627,9 @@ export class CrmTuiApp {
       keys: true,
       style: {
         fg: theme.text,
-        bg: theme.panel,
+        bg: theme.surface,
         focus: { bg: theme.danger, fg: theme.text },
-        hover: { bg: theme.panelAlt },
+        hover: { bg: theme.surfaceRaised },
       },
     });
 
@@ -810,7 +745,7 @@ export class CrmTuiApp {
         tags: true,
         style: {
           fg: theme.text,
-          bg: theme.panelAlt,
+          bg: theme.surfaceRaised,
           border: { fg: theme.warning },
         },
       });
@@ -835,7 +770,7 @@ export class CrmTuiApp {
         style: {
           bg: theme.danger,
           fg: theme.text,
-          focus: { bg: theme.focus },
+          focus: { bg: theme.primary },
         },
       });
 
@@ -849,9 +784,9 @@ export class CrmTuiApp {
         mouse: true,
         keys: true,
         style: {
-          bg: theme.panel,
+          bg: theme.surface,
           fg: theme.text,
-          focus: { bg: theme.accentDim },
+          focus: { bg: theme.primaryDim },
         },
       });
 
@@ -871,6 +806,7 @@ export class CrmTuiApp {
   }
 
   destroy(): void {
+    resetTerminalCursor(this.screen);
     this.screen.destroy();
   }
 }
