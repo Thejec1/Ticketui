@@ -1,0 +1,29 @@
+{
+  "name": "crm-tui",
+  "version": "2.0.0",
+  "description": "CRM with TypeScript backend and GUI-style TUI (mouse + keyboard)",
+  "type": "module",
+  "bin": {
+    "crm-tui": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/main.ts",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "fastify": "^5.2.1",
+    "neo-blessed": "^0.2.0"
+  },
+  "devDependencies": {
+    "@types/blessed": "^0.1.25",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
